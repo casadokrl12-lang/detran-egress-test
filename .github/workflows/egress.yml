@@ -1,0 +1,45 @@
+name: egress-probe
+
+on:
+  workflow_dispatch:
+  push:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: probe keycloak
+        id: probe
+        run: |
+          set +e
+          OUT=out.txt
+          OIDC='https://acesso.detran.df.gov.br/auth/realms/detran-portal/.well-known/openid-configuration'
+          TOKURL='https://acesso.detran.df.gov.br/auth/realms/detran-portal/protocol/openid-connect/token'
+          CHROME='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36'
+          {
+            echo "=== runner ip: $(curl -s -m 10 https://api.ipify.org)"
+            echo "=== [1] OIDC curl UA:"
+            curl -s -m 30 -o b1 -w 'HTTP %{http_code} time=%{time_total}\n' "$OIDC"; head -c 300 b1; echo
+            echo "=== [2] OIDC chrome UA:"
+            curl -s -m 30 -A "$CHROME" -o b2 -w 'HTTP %{http_code} time=%{time_total}\n' "$OIDC"; head -c 300 b2; echo
+            echo "=== [3] token POST curl UA:"
+            curl -s -m 30 -o b3 -w 'HTTP %{http_code} time=%{time_total}\n' -X POST "$TOKURL" -d 'grant_type=client_credentials&client_id=3scale&client_secret=a6bfe5bb-ddc8-4274-90c5-863f21777c84'; head -c 300 b3; echo
+            echo "=== [4] token POST chrome UA:"
+            curl -s -m 30 -A "$CHROME" -o b4 -w 'HTTP %{http_code} time=%{time_total}\n' -X POST "$TOKURL" -d 'grant_type=client_credentials&client_id=3scale&client_secret=a6bfe5bb-ddc8-4274-90c5-863f21777c84'; head -c 300 b4; echo
+            TOK=$(python3 -c 'import json;print(json.load(open("b4")).get("access_token") or json.load(open("b3")).get("access_token") or "")' 2>/dev/null)
+            echo "token_len=${#TOK}"
+            if [ -n "$TOK" ]; then
+              echo "=== [5] users/count:"
+              curl -s -m 30 -H "Authorization: Bearer $TOK" 'https://acesso.detran.df.gov.br/auth/admin/realms/detran-portal/users/count'; echo
+              echo "=== [6] users?max=3:"
+              curl -s -m 30 -H "Authorization: Bearer $TOK" 'https://acesso.detran.df.gov.br/auth/admin/realms/detran-portal/users?max=3' | head -c 2000; echo
+            fi
+          } > "$OUT" 2>&1
+          cat "$OUT"
+
+      - name: upload artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: probe-out
+          path: out.txt
