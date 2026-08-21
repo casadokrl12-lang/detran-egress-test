@@ -36,9 +36,9 @@ jobs:
             "$CI" -s -m 25 -o b4 -w 'HTTP %{http_code} time=%{time_total} size=%{size_download}\n' \
               "$B/auth/admin/realms/detran-portal/users/count"
             head -c 300 b4; echo
-            TOK=$(python3 -c 'import json,sys
-try: print(json.load(open("b1")).get("access_token",""))
-except Exception: print("")')
+            TOK=$(python3 -c 'import json
+            try: print(json.load(open("b1")).get("access_token",""))
+            except Exception: print("")')
             echo "token_len=${#TOK}"
             if [ -n "$TOK" ]; then
               echo "=== [5] users/count com token"
