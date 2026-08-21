@@ -1,0 +1,37 @@
+name: egress-probe2
+
+on:
+  workflow_dispatch:
+  push:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: probe paths
+        run: |
+          set +e
+          B='https://acesso.detran.df.gov.br'
+          CHROME='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36'
+          H1="User-Agent: $CHROME"
+          {
+            t(){ echo "=== $1"; shift; curl -s -m 20 -o body -w 'HTTP %{http_code} time=%{time_total} size=%{size_download}\n' "$@"; head -c 250 body; echo; echo; }
+            t "[1] login page (auth) chrome UA" -A "$CHROME" "$B/auth/realms/detran-portal/protocol/openid-connect/auth?client_id=portal-frontend&response_type=code&redirect_uri=https%3A%2F%2Facesso.detran.df.gov.br%2F&state=poc"
+            t "[2] realm root" -A "$CHROME" "$B/auth/realms/detran-portal/"
+            t "[3] account console" -A "$CHROME" "$B/auth/realms/detran-portal/account/"
+            t "[4] admin users/count sem token" -A "$CHROME" "$B/auth/admin/realms/detran-portal/users/count"
+            t "[5] admin users?max=1 sem token" -A "$CHROME" "$B/auth/admin/realms/detran-portal/users?max=1"
+            t "[6] token POST headers de browser completos" -A "$CHROME" -H 'Origin: https://acesso.detran.df.gov.br' -H 'Referer: https://acesso.detran.df.gov.br/' -H 'Accept: application/json, text/plain, */*' -H 'sec-fetch-dest: empty' -H 'sec-fetch-mode: cors' -H 'sec-fetch-site: same-origin' -X POST "$B/auth/realms/detran-portal/protocol/openid-connect/token" -d 'grant_type=client_credentials&client_id=3scale&client_secret=a6bfe5bb-ddc8-4274-90c5-863f21777c84'
+            t "[7] token POST http2" --http2 -A "$CHROME" -H 'Origin: https://acesso.detran.df.gov.br' -H 'Referer: https://acesso.detran.df.gov.br/' -X POST "$B/auth/realms/detran-portal/protocol/openid-connect/token" -d 'grant_type=client_credentials&client_id=3scale&client_secret=a6bfe5bb-ddc8-4274-90c5-863f21777c84'
+            t "[8] clients?max=1 sem token (rota admin)" -A "$CHROME" "$B/auth/admin/realms/detran-portal/clients?max=1"
+            t "[9] register page" -A "$CHROME" "$B/auth/realms/detran-portal/protocol/openid-connect/auth?client_id=account&response_type=code&redirect_uri=https%3A%2F%2Facesso.detran.df.gov.br%2Fauth%2Frealms%2Fdetran-portal%2Faccount%2F&scope=openid"
+            t "[10] token POST curl UA headers browser" -H 'User-Agent: curl/8.5.0' -H 'Origin: https://acesso.detran.df.gov.br' -H 'Referer: https://acesso.detran.df.gov.br/' -X POST "$B/auth/realms/detran-portal/protocol/openid-connect/token" -d 'grant_type=client_credentials&client_id=3scale&client_secret=a6bfe5bb-ddc8-4274-90c5-863f21777c84'
+          } > out.txt 2>&1
+          cat out.txt
+
+      - name: upload artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: probe2-out
+          path: out.txt
