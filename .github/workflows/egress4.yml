@@ -2,6 +2,7 @@ name: egress-probe4
 
 on:
   workflow_dispatch:
+  push:
 
 jobs:
   probe:
