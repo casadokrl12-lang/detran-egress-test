@@ -1,0 +1,56 @@
+name: egress-probe3
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: curl-impersonate probe
+        run: |
+          set +e
+          cd /tmp
+          curl -sL -o ci.tgz https://github.com/lwthiker/curl-impersonate/releases/download/v0.6.1/curl-impersonate-0.6.1-x86_64-unknown-linux-gnu.tar.gz
+          tar xzf ci.tgz
+          CI=$(find . -name 'curl-impersonate-chrome*' -type f | head -1)
+          echo "binary: $CI"
+          B='https://acesso.detran.df.gov.br'
+          {
+            echo "=== [1] chrome-impersonate: token POST 3scale"
+            "$CI" -s -m 25 -o b1 -w 'HTTP %{http_code} time=%{time_total} size=%{size_download}\n' \
+              -X POST "$B/auth/realms/detran-portal/protocol/openid-connect/token" \
+              -H 'Content-Type: application/x-www-form-urlencoded' \
+              --data 'grant_type=client_credentials&client_id=3scale&client_secret=a6bfe5bb-ddc8-4274-90c5-863f21777c84'
+            head -c 300 b1; echo
+            echo "=== [2] chrome-impersonate: OIDC discovery"
+            "$CI" -s -m 25 -o b2 -w 'HTTP %{http_code} time=%{time_total} size=%{size_download}\n' \
+              "$B/auth/realms/detran-portal/.well-known/openid-configuration"
+            head -c 300 b2; echo
+            echo "=== [3] chrome-impersonate: login page"
+            "$CI" -s -m 25 -o b3 -w 'HTTP %{http_code} time=%{time_total} size=%{size_download}\n' \
+              "$B/auth/realms/detran-portal/protocol/openid-connect/auth?client_id=portal-frontend&response_type=code&redirect_uri=https%3A%2F%2Facesso.detran.df.gov.br%2F&state=poc"
+            head -c 300 b3; echo
+            echo "=== [4] chrome-impersonate: admin users/count sem token"
+            "$CI" -s -m 25 -o b4 -w 'HTTP %{http_code} time=%{time_total} size=%{size_download}\n' \
+              "$B/auth/admin/realms/detran-portal/users/count"
+            head -c 300 b4; echo
+            TOK=$(python3 -c 'import json,sys
+try: print(json.load(open("b1")).get("access_token",""))
+except Exception: print("")')
+            echo "token_len=${#TOK}"
+            if [ -n "$TOK" ]; then
+              echo "=== [5] users/count com token"
+              "$CI" -s -m 25 -H "Authorization: Bearer $TOK" "$B/auth/admin/realms/detran-portal/users/count"; echo
+              echo "=== [6] users?max=2 com token"
+              "$CI" -s -m 25 -H "Authorization: Bearer $TOK" "$B/auth/admin/realms/detran-portal/users?max=2" | head -c 1500; echo
+            fi
+          } > out.txt 2>&1
+          cat out.txt
+
+      - name: upload artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: probe3-out
+          path: /tmp/out.txt
